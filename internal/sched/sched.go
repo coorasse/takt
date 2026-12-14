@@ -469,6 +469,18 @@ func awakeAs(m model.Machine) model.Machine {
 	return m
 }
 
+// runCores is how many cores a placed job runs on: those it was granted. A
+// learned size below what the job asked books the machine for what the job
+// really keeps busy, but CPU is a weight, not a cap: the job still runs on
+// the cores it asked for. Only an elastic grant, made because no machine has
+// the room now, runs it on fewer.
+func runCores(j model.Job, granted int, elastic bool) int {
+	if !elastic && j.Needs.Cores > granted {
+		return j.Needs.Cores
+	}
+	return granted
+}
+
 // Plan computes the next batch of scheduling actions from an immutable snapshot.
 func Plan(snap Snapshot) []Action {
 	now := snap.Now
@@ -505,6 +517,7 @@ func Plan(snap Snapshot) []Action {
 		type cand struct {
 			m            model.Machine
 			grantedCores int
+			elastic      bool // fewer cores than it needs, as only that fits now
 		}
 		var candidates []cand
 		for _, m := range snap.Machines {
@@ -522,7 +535,7 @@ func Plan(snap Snapshot) []Action {
 				elastic := n
 				elastic.Cores = min(freeCores, n.Cores)
 				if MachineFitsNow(m, used[m.Name], j, elastic, now) {
-					candidates = append(candidates, cand{m: m, grantedCores: elastic.Cores})
+					candidates = append(candidates, cand{m: m, grantedCores: elastic.Cores, elastic: true})
 				}
 			}
 		}
@@ -622,7 +635,7 @@ func Plan(snap Snapshot) []Action {
 			Kind:         ActionStart,
 			JobID:        j.ID,
 			Machine:      best.m.Name,
-			GrantedCores: best.grantedCores,
+			GrantedCores: runCores(j, best.grantedCores, best.elastic),
 		}
 		if clampNote != "" {
 			start.ClampMemMB = n.MemMB

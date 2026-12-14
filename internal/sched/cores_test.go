@@ -168,3 +168,21 @@ func TestAMacRunsContainerJobsInItsLinuxVM(t *testing.T) {
 		t.Fatal("a macOS job landed before the macOS image is here")
 	}
 }
+
+func TestALearnedSizeBooksTheMachineButTheJobRunsOnTheCoresItAsked(t *testing.T) {
+	now := time.Now()
+	m := model.Machine{Name: "tower", Cores: 32, MemTotalMB: 94208, MemAvailMB: 80000, Online: true, Features: []string{"linux"}}
+	// Its last runs kept 4 cores busy on average: the time it loads a
+	// database and boots counts in that average.
+	hist := map[string]model.HistoryStats{"unit": {Kind: "unit", SizeRuns: 5, PeakMemMB: 4000, P95MemMB: 4000, P95AvgCores: 4}}
+	j := model.Job{ID: "j", Kind: "unit", State: model.StateQueued, SnapshotRef: "s", CreatedAt: now,
+		Needs: model.Needs{Cores: 16, MemMB: 8192}}
+
+	if n := EffectiveNeeds(j, hist); n.Cores >= 16 {
+		t.Fatalf("booked %d cores, want the learned size", n.Cores)
+	}
+	acts := Plan(Snapshot{Now: now, Machines: []model.Machine{m}, Queued: []model.Job{j}, History: hist})
+	if len(acts) != 1 || acts[0].Kind != ActionStart || acts[0].GrantedCores != 16 {
+		t.Fatalf("got %+v, want it started on the 16 cores it asked for", acts)
+	}
+}
