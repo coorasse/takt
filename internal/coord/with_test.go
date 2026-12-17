@@ -253,12 +253,16 @@ func TestShipProjectShipsCheckedOutSubmodulesInsideTheCheckout(t *testing.T) {
 	gitRepoAt(t, app, map[string]string{"Dockerfile": "FROM alpine\n"})
 	for _, args := range [][]string{
 		{"-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "plugins/lib"},
+		{"-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "plugins/optional"},
+		{"submodule", "deinit", "-f", "--", "plugins/optional"},
 		{"-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "lib"},
 	} {
 		if out, err := exec.Command("git", append([]string{"-C", app}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
+	// The second plugin is tracked but not checked out. Never fetch it
+	// or include a placeholder in the snapshot's two initialized entries.
 	sub := filepath.Join(app, "plugins", "lib")
 	if out, err := exec.Command("git", "-C", sub, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "nested lib").CombinedOutput(); err != nil {
 		t.Fatalf("nested: %s %v", out, err)
